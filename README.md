@@ -652,6 +652,8 @@ Browser Flow
 There is a simple authenticator to email a 6-digit OTP to the users email address. This implementation sends the email using a theme-resources template, which you can override. It is recommended to use this in an Authentication flow following the _Username form_. An example flow looks like this:
 ![Install Email OTP Authenticator in Browser Flow](docs/assets/email-otp-authenticator.png)
 
+The code form has a Resend button. Turn on **Show cancel button** (`ext-magic-email-otp-show-cancel`, off by default) in the execution's settings to also show a Cancel button. Cancel ends the login and returns the user to the application's `redirect_uri` with `error=access_denied`. It doesn't count as a failed attempt for brute-force protection, and it also works while the user is locked out. With the setting off, the form and the authenticator behave as before. If your theme overrides `otp-form.ftl`, add the `<#if showCancel?? && showCancel>` block from the bundled template to show the button.
+
 ## Account Activation
 
 Two authenticators route users by account status, for realms where some accounts still need activation before password login makes sense — typically self-registered users awaiting email verification, and migrated users created without a password who set their first password through an emailed link.

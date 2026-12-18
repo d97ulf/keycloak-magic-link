@@ -2,6 +2,7 @@ package io.phasetwo.keycloak.magic.auth;
 
 import static io.phasetwo.keycloak.magic.MagicLink.CREATE_NONEXISTENT_USER_CONFIG_PROPERTY;
 import static io.phasetwo.keycloak.magic.MagicLink.EMAIL_OTP;
+import static io.phasetwo.keycloak.magic.MagicLink.EMAIL_OTP_SHOW_CANCEL_CONFIG_PROPERTY;
 import static io.phasetwo.keycloak.magic.MagicLink.EMAIL_OTP_SUBJECT_WITH_CODE_CONFIG_PROPERTY;
 import static io.phasetwo.keycloak.magic.auth.util.Authenticators.is;
 
@@ -30,13 +31,14 @@ public class EmailOtpAuthenticator implements Authenticator {
 
   public static final String USER_AUTH_NOTE_OTP_CODE = "user-auth-note-otp-code";
   public static final String FORM_PARAM_OTP_CODE = "otp";
+  public static final String FORM_PARAM_CANCEL = "cancel";
+  public static final String FORM_ATTRIBUTE_SHOW_CANCEL = "showCancel";
 
   @Override
   public void authenticate(AuthenticationFlowContext context) {
     if (MagicLink.isPassive(context)) {
       log.debug("Passive request, not sending an OTP email");
-      context.challenge(
-          context.form().setExecution(context.getExecution().getId()).createForm("otp-form.ftl"));
+      context.challenge(otpForm(context).createForm("otp-form.ftl"));
       return;
     }
     challenge(context, null, false);
@@ -47,7 +49,7 @@ public class EmailOtpAuthenticator implements Authenticator {
     var email = MagicLink.getAttemptedUsername(context);
     sendOtp(context, email);
 
-    LoginFormsProvider form = context.form().setExecution(context.getExecution().getId());
+    LoginFormsProvider form = otpForm(context);
     if (errorMessage != null) {
       form.setErrors(ImmutableList.of(errorMessage));
     }
@@ -65,6 +67,13 @@ public class EmailOtpAuthenticator implements Authenticator {
     }
 
     context.challenge(response);
+  }
+
+  private LoginFormsProvider otpForm(AuthenticationFlowContext context) {
+    return context
+        .form()
+        .setExecution(context.getExecution().getId())
+        .setAttribute(FORM_ATTRIBUTE_SHOW_CANCEL, isShowCancel(context));
   }
 
   private void sendOtp(AuthenticationFlowContext context, String email) {
@@ -110,6 +119,14 @@ public class EmailOtpAuthenticator implements Authenticator {
   public void action(AuthenticationFlowContext context) {
     log.debug("EmailOtpAuthenticator.action");
 
+    MultivaluedMap<String, String> formData = context.getHttpRequest().getDecodedFormParameters();
+    // Checked before the brute-force check, so a locked-out user can still back out. Only honored
+    // when the button is enabled.
+    if (formData.containsKey(FORM_PARAM_CANCEL) && isShowCancel(context)) {
+      context.cancelLogin(); // logs REJECTED_BY_USER, redirects with error=access_denied
+      return;
+    }
+
     UserModel user = context.getUser();
     // user may be null when the flow forwards unknown usernames here to avoid user enumeration.
     // getDisabledByBruteForceEventError() dereferences the user, so only check it when we have one.
@@ -123,7 +140,6 @@ public class EmailOtpAuthenticator implements Authenticator {
       }
     }
 
-    MultivaluedMap<String, String> formData = context.getHttpRequest().getDecodedFormParameters();
     if (formData.containsKey("resend")) {
       context.getAuthenticationSession().removeAuthNote(USER_AUTH_NOTE_OTP_CODE);
       challenge(context, null, false);
@@ -177,5 +193,9 @@ public class EmailOtpAuthenticator implements Authenticator {
 
   private boolean isEmailSubjectWithCode(AuthenticationFlowContext context, boolean defaultValue) {
     return is(context, EMAIL_OTP_SUBJECT_WITH_CODE_CONFIG_PROPERTY, defaultValue);
+  }
+
+  private boolean isShowCancel(AuthenticationFlowContext context) {
+    return is(context, EMAIL_OTP_SHOW_CANCEL_CONFIG_PROPERTY, false);
   }
 }
